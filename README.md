@@ -28,4 +28,4 @@ AegisVE turns a Proxmox VE node into a **self-defending private cloud**. It auto
 Install the unified `aegisctl` CLI on your Proxmox VE host:
 
 ```bash
-curl -fsSL [https://raw.githubusercontent.com/NitroStOrM7/proxmox-devsecops-private-cloud/main/install.sh](https://raw.githubusercontent.com/NitroStOrM7/proxmox-devsecops-private-cloud/main/install.sh) | sudo bash
+curl -fsSL https://raw.githubusercontent.com/NitroStOrM7/AegisVE/main/install.sh | sudo bash
