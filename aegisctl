@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""
+aegisctl — Unified CLI for the Proxmox VE Zero-Trust DevSecOps Private Cloud (v3)
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+SERVICES = [
+    "tetragon",
+    "openbao",
+    "spire-server",
+    "xai-ids-vneta",
+    "xai-ebpf-synth",
+    "soar-responder",
+]
+
+MODE_FILE = "/etc/aegis/mode.conf"
+EBPF_LOG = "/var/log/xai-ebpf-synth.jsonl"
+SOAR_LOG = "/var/log/soar-responder.jsonl"
+OSCAL_SCRIPT = "/opt/xai-ids/generate_live_oscal_ssp.py"
+
+GREEN = "\033[92m"
+RED = "\033[91m"
+YELLOW = "\033[93m"
+CYAN = "\033[96m"
+BOLD = "\033[1m"
+RESET = "\033[0m"
+
+
+def cmd_status(_args):
+    print(f"\n{CYAN}{BOLD}AegisVE v3 — Service Health{RESET}")
+    print("-" * 46)
+    for svc in SERVICES:
+        res = subprocess.run(
+            ["systemctl", "is-active", svc],
+            capture_output=True,
+            text=True,
+        )
+        state = res.stdout.strip() or "unknown"
+        color = GREEN if state == "active" else RED
+        print(f"  {color}●{RESET} {svc:<20} {color}{state}{RESET}")
+
+    mode = "enforce"
+    if os.path.exists(MODE_FILE):
+        with open(MODE_FILE, "r", encoding="utf-8") as f:
+            mode = f.read().strip()
+    print("-" * 46)
+    print(f"  Containment Mode : {YELLOW}{BOLD}{mode.upper()}{RESET}\n")
+
+
+def cmd_mode(args):
+    new_mode = "dry-run" if args.dry_run else "enforce"
+    os.makedirs(os.path.dirname(MODE_FILE), exist_ok=True)
+    with open(MODE_FILE, "w", encoding="utf-8") as f:
+        f.write(new_mode + "\n")
+    desc = "logs WOULD_KILL without enforcing SIGKILL" if new_mode == "dry-run" else "active kernel SIGKILL enabled"
+    print(f"{GREEN}✔ Mode set to {BOLD}{new_mode.upper()}{RESET} ({desc})")
+
+
+def _tail_jsonl(path, count, label):
+    print(f"\n{CYAN}{BOLD}{label} ({path}){RESET}")
+    if not os.path.exists(path):
+        print(f"  {YELLOW}Log file not found.{RESET}")
+        return
+    with open(path, "r", encoding="utf-8") as f:
+        lines = f.readlines()[-count:]
+    if not lines:
+        print("  (no entries)")
+        return
+    for line in lines:
+        try:
+            obj = json.loads(line)
+            ts = obj.get("timestamp", "?")
+            ev = obj.get("event", "EVENT")
+            ct = obj.get("target_ct", "-")
+            print(f"  [{ts}] {BOLD}{ev}{RESET} (CT {ct})")
+        except json.JSONDecodeError:
+            print(f"  {line.strip()}")
+
+
+def cmd_audit(args):
+    _tail_jsonl(EBPF_LOG, args.lines, "XAI-to-eBPF Containment Audit")
+    _tail_jsonl(SOAR_LOG, args.lines, "SOAR Responder & Circuit Breaker")
+    print()
+
+
+def cmd_compliance(_args):
+    if not os.path.exists(OSCAL_SCRIPT):
+        print(f"{RED}Error:{RESET} OSCAL generator not found at {OSCAL_SCRIPT}")
+        sys.exit(1)
+    print(f"{CYAN}Running live OSCAL 1.1.2 NIST 800-53 verification...{RESET}")
+    subprocess.run(["python3", OSCAL_SCRIPT], check=False)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="aegisctl",
+        description="Deterministic XAI-to-eBPF containment & OSCAL compliance CLI for Proxmox VE",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_status = sub.add_parser("status", help="Check all 6 core security daemons and current mode")
+    p_status.set_defaults(func=cmd_status)
+
+    p_mode = sub.add_parser("mode", help="Switch between dry-run (audit) and enforce (SIGKILL) mode")
+    grp = p_mode.add_mutually_exclusive_group(required=True)
+    grp.add_argument("--dry-run", action="store_true", help="Log WOULD_KILL events without killing processes")
+    grp.add_argument("--enforce", action="store_true", help="Enable active kernel-level SIGKILL containment")
+    p_mode.set_defaults(func=cmd_mode)
+
+    p_audit = sub.add_parser("audit", help="Display recent XAI-to-eBPF and SOAR JSONL audit logs")
+    p_audit.add_argument("-n", "--lines", type=int, default=5, help="Number of recent events to show (default: 5)")
+    p_audit.set_defaults(func=cmd_audit)
+
+    p_comp = sub.add_parser("compliance", help="Generate live OSCAL 1.1.2 System Security Plan")
+    p_comp.add_argument("action", choices=["export"], help="Export live OSCAL SSP")
+    p_comp.set_defaults(func=cmd_compliance)
+
+    args = parser.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()
