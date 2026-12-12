@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_RAW="REPO_RAW="https://raw.githubusercontent.com/NitroStOrM7/AegisVE/main""
+REPO_RAW="https://raw.githubusercontent.com/NitroStOrM7/AegisVE/main""
 INSTALL_BIN="/usr/local/bin/aegisctl"
 CONFIG_DIR="/etc/aegis"
 
